@@ -705,8 +705,10 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
     runs, so the refill machinery that returns state gas on a revert or
     exceptional halt never triggers — even though the created account
     is destroyed at the end of the transaction (EIP-6780 same-tx
-    deletion) and its leaf never persists. Deletion itself carries no
-    state-gas credit: freeing state is not refunded.
+    deletion) and its leaf never persists. Before EIP-XXXX, deletion
+    itself carries no state-gas credit. EIP-XXXX refills the charge at
+    the end of the transaction when the leaf does not persist, so with
+    it the name holds only for a self beneficiary with an endowment.
 
     Where the endowment ends up follows EIP-8246: destruction preserves
     a nonzero balance, so a self beneficiary leaves a balance-only leaf
@@ -717,9 +719,8 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
     the destroyed target's top-frame charge and the sweep's charge stay
     paid.
 
-    The receipt pins the exact total; a regression refilling the
-    top-frame charge shows up as a 183,600 shortfall in
-    ``cumulative_gas_used`` and a matching sender refund.
+    The receipt pins the exact total; a wrong refill of the top-frame
+    charge shows up in ``cumulative_gas_used`` and the sender refund.
     """
     sender = pre.fund_eoa()
     created = compute_create_address(address=sender, nonce=sender.nonce)
@@ -728,12 +729,17 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
     if beneficiary_kind == "self":
         # The created address is warmed for the create frame itself.
         init_code = Op.SELFDESTRUCT.with_metadata(
-            address_warm=True, account_new=False
+            address_warm=True,
+            account_new=False,
+            self_destructed_account=True,
+            self_destructed_account_balance=value,
         )(Op.ADDRESS)
     elif beneficiary_kind == "funded_external":
         beneficiary = pre.fund_eoa(amount=EOA_INITIAL_BALANCE)
         init_code = Op.SELFDESTRUCT.with_metadata(
-            address_warm=False, account_new=False
+            address_warm=False,
+            account_new=False,
+            self_destructed_account=True,
         )(beneficiary)
     else:
         beneficiary = pre.nonexistent_account()
@@ -741,7 +747,9 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
         # the beneficiary, paying NEW_ACCOUNT (state) and ACCOUNT_WRITE
         # (execution) at the opcode.
         init_code = Op.SELFDESTRUCT.with_metadata(
-            address_warm=False, account_new=bool(value)
+            address_warm=False,
+            account_new=bool(value),
+            self_destructed_account=True,
         )(beneficiary)
 
     # Combined execution + state execution gas, including any sweep
@@ -761,6 +769,9 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
         "a fresh create target must be charged top-frame state gas"
     )
     total_gas = intrinsic_gas + top_frame_state_gas + exec_gas
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = init_code.state_refund(fork)
 
     tx = Transaction(
         sender=sender,
@@ -768,7 +779,9 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
         data=init_code,
         value=value,
         gas_limit=total_gas,
-        expected_receipt=TransactionReceipt(cumulative_gas_used=total_gas),
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=total_gas - refill
+        ),
     )
 
     post: dict[Address, Account | None] = {sender: Account(nonce=1)}
@@ -813,12 +826,16 @@ def test_initcode_selfdestruct_state_gas_in_header(
     Bug signatures: a refill regression collapses the header to the
     small execution sum; an execution-gas mis-classification raises it to
     ``execution + NEW_ACCOUNT``.
+
+    With EIP-XXXX the charge is refilled at the end of the transaction,
+    so the header shows the execution side: the refill lowers only the
+    state dimension.
     """
     sender = pre.fund_eoa()
     created = compute_create_address(address=sender, nonce=sender.nonce)
 
     init_code = Op.SELFDESTRUCT.with_metadata(
-        address_warm=True, account_new=False
+        address_warm=True, account_new=False, self_destructed_account=True
     )(Op.ADDRESS)
     evm_execution = init_code.execution_cost(fork)
 
@@ -842,12 +859,17 @@ def test_initcode_selfdestruct_state_gas_in_header(
     )
 
     total_gas = intrinsic_gas + state_side + evm_execution
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = init_code.state_refund(fork)
     tx = Transaction(
         sender=sender,
         to=None,
         data=init_code,
         gas_limit=total_gas,
-        expected_receipt=TransactionReceipt(cumulative_gas_used=total_gas),
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=total_gas - refill
+        ),
     )
 
     blockchain_test(
@@ -855,7 +877,9 @@ def test_initcode_selfdestruct_state_gas_in_header(
         blocks=[
             Block(
                 txs=[tx],
-                header_verify=Header(gas_used=state_side),
+                header_verify=Header(
+                    gas_used=max(execution_side, state_side - refill)
+                ),
             ),
         ],
         post={

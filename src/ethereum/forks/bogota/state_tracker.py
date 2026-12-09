@@ -515,6 +515,27 @@ def clear_account_preserving_balance(
     modify_state(tx_state, address, clear_account)
 
 
+def discard_unreferenced_code(
+    tx_state: TransactionState, code_hashes: Set[Hash32]
+) -> None:
+    """
+    Drop the code this transaction wrote for `code_hashes` when no
+    account written by the transaction still refers to it.
+
+    Called after the accounts marked for deletion are cleared. The code
+    a contract deposited before it was cleared in the same transaction
+    is not part of the post-state, so it does not reach the block's
+    code changes.
+    """
+    referenced = {
+        account.code_hash
+        for account in tx_state.account_writes.values()
+        if account is not None
+    }
+    for code_hash in code_hashes - referenced:
+        tx_state.code_writes.pop(code_hash, None)
+
+
 def destroy_storage(tx_state: TransactionState, address: Address) -> None:
     """
     Completely remove the storage at ``address``.

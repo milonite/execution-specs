@@ -1485,8 +1485,9 @@ def settle_frame_transaction_gas(
     - the storage refund, capped at one fifth of the pre-refund usage
       ([EIP-3529]) — state gas refills bypass the cap by design: a
       refill reverses a charge for state that was never durably
-      created, and has already reduced the owning frame's receipt, and
-      with it the pre-refund usage;
+      created, and has already lowered the pre-refund usage, through
+      the owning frame's receipt or, for the `selfdestruct_refill`, as
+      gas not charged at settlement;
     - the payer-facing execution dimension, as the post-refund usage
       less the final attributed state gas, held to the calldata floor
       ([EIP-7976]); and
@@ -1510,14 +1511,16 @@ def settle_frame_transaction_gas(
         The transaction's calldata floor gas.
     tx_unused_gas :
         Gas not charged at settlement, over both dimensions: gas left
-        in the frames' pools at frame exit, skipped-frame budgets, and
+        in the frames' pools at frame exit, skipped-frame budgets,
         state gas removed from a receipt by a later refill or
-        rollback.
+        rollback, and the transaction's `selfdestruct_refill` (see
+        [`selfdestruct_state_gas_refill`][sdr]).
     refund_counter :
         The storage refund accrued across all frames.
     tx_state_gas :
-        The frames' final attributed state gas: the sum of their
-        receipts' state gas usage.
+        The transaction's final state gas: the sum of the frames'
+        receipts' state gas usage, less the transaction's
+        `selfdestruct_refill`.
 
     Returns
     -------
@@ -1527,8 +1530,9 @@ def settle_frame_transaction_gas(
     [EIP-3529]: https://eips.ethereum.org/EIPS/eip-3529
     [EIP-7778]: https://eips.ethereum.org/EIPS/eip-7778
     [EIP-7976]: https://eips.ethereum.org/EIPS/eip-7976
+    [sdr]: ref:ethereum.forks.bogota.vm.interpreter.selfdestruct_state_gas_refill
 
-    """
+    """  # noqa: E501
     gas_used_before_refund = standard_gas_limit - tx_unused_gas
     applied_refund = min(
         Uint(refund_counter), gas_used_before_refund // Uint(5)

@@ -695,6 +695,68 @@ def test_bytecode_refunds(  # noqa: D103
     assert expected_refund == bytecode.refund(fork)
 
 
+# EIP9999 is a placeholder number until the EIP number is assigned.
+@pytest.mark.parametrize(
+    "opcode,expected_refill",
+    [
+        pytest.param(Op.SELFDESTRUCT, 0, id="not_destroyed"),
+        pytest.param(
+            Op.SELFDESTRUCT(self_destructed_account=True),
+            Bogota.gas_costs().NEW_ACCOUNT,
+            id="account_only",
+        ),
+        pytest.param(
+            Op.SELFDESTRUCT(
+                self_destructed_account=True,
+                self_destructed_account_code_deposit=100,
+            ),
+            Bogota.gas_costs().NEW_ACCOUNT
+            + Bogota.code_deposit_state_gas(code_size=100),
+            id="account_and_code",
+        ),
+        pytest.param(
+            Op.SELFDESTRUCT(
+                self_destructed_account=True,
+                self_destructed_account_storage_slot_count=5,
+            ),
+            Bogota.gas_costs().NEW_ACCOUNT,
+            id="storage_not_refilled",
+        ),
+        pytest.param(
+            Op.SELFDESTRUCT(
+                self_destructed_account=True,
+                self_destructed_account_code_deposit=100,
+                self_destructed_account_existed=True,
+            ),
+            Bogota.code_deposit_state_gas(code_size=100),
+            id="existed_code_only",
+        ),
+        pytest.param(
+            Op.SELFDESTRUCT(
+                self_destructed_account=True,
+                self_destructed_account_code_deposit=100,
+                self_destructed_account_balance=1,
+            ),
+            Bogota.code_deposit_state_gas(code_size=100),
+            id="balance_code_only",
+        ),
+        pytest.param(
+            Op.SELFDESTRUCT(
+                self_destructed_account=True,
+                self_destructed_account_code_deposit=100,
+                self_destructed_account_fee_recipient=True,
+            ),
+            Bogota.code_deposit_state_gas(code_size=100),
+            id="fee_recipient_code_only",
+        ),
+    ],
+)
+def test_selfdestruct_state_refill(opcode: Op, expected_refill: int) -> None:
+    """Test the SELFDESTRUCT state gas refill of EIP-XXXX on Bogota."""
+    assert Bogota.is_eip_enabled(9999)
+    assert expected_refill == Bogota.opcode_state_refund_calculator()(opcode)
+
+
 @pytest.mark.parametrize(
     "fork,opcode,expected_cost",
     [

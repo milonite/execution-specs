@@ -33,6 +33,7 @@ from .state_tracker import (
     TransactionState,
     clear_account_preserving_balance,
     create_ether,
+    discard_unreferenced_code,
     get_account,
     incorporate_tx_into_block,
 )
@@ -48,6 +49,7 @@ from .vm.gas import (
     check_block_gas_capacity,
     settle_frame_transaction_gas,
 )
+from .vm.interpreter import selfdestruct_state_gas_refill
 
 
 def check_frame_transaction(
@@ -294,13 +296,27 @@ def process_frame_transaction(
     payer = frame_context.payer
     assert payer is not None
 
-    tx_unused_gas = Uint(tx_output.gas_left) + Uint(tx_output.state_gas_left)
+    # The refill belongs to no frame: it changes no frame receipt and
+    # enters settlement as gas not charged.
+    selfdestruct_refill = selfdestruct_state_gas_refill(
+        tx_env.state,
+        tx_output.accounts_to_delete,
+        block_env.coinbase,
+        payer,
+    )
+    assert int(selfdestruct_refill) <= tx_output.state_gas_used
+
+    tx_unused_gas = (
+        Uint(tx_output.gas_left)
+        + Uint(tx_output.state_gas_left)
+        + selfdestruct_refill
+    )
     settlement = settle_frame_transaction_gas(
         frame_context.standard_gas_limit,
         tx_env.calldata_floor,
         tx_unused_gas,
         tx_output.refund_counter,
-        StateGas(Uint(tx_output.state_gas_used)),
+        StateGas(Uint(tx_output.state_gas_used) - selfdestruct_refill),
     )
 
     disburse_frame_gas_fees(block_env, tx_env, settlement.gas_used)
@@ -328,8 +344,13 @@ def process_frame_transaction(
 
     block_output.block_logs += tx_output.logs
 
+    destroyed_code_hashes = {
+        get_account(tx_env.state, address).code_hash
+        for address in tx_output.accounts_to_delete
+    }
     for address in tx_output.accounts_to_delete:
         clear_account_preserving_balance(tx_env.state, address)
+    discard_unreferenced_code(tx_env.state, destroyed_code_hashes)
 
     incorporate_tx_into_block(
         tx_env.state, block_env.block_access_list_builder

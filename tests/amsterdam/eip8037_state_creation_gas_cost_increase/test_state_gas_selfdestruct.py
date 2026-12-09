@@ -461,7 +461,13 @@ def test_create_selfdestruct_no_refund_account_and_storage(
     create_opcode: Op,
     num_slots: int,
 ) -> None:
-    """Verify same tx CREATE+SELFDESTRUCT does not refund state gas."""
+    """
+    Verify same tx CREATE+SELFDESTRUCT does not refund storage state gas.
+
+    Before EIP-XXXX no state gas is refunded. With EIP-XXXX the created
+    account's leaf is refilled at the end of the transaction, while its
+    storage stays charged.
+    """
     intrinsic_gas = fork.transaction_intrinsic_cost_calculator()()
 
     init_code = Bytecode()
@@ -472,9 +478,13 @@ def test_create_selfdestruct_no_refund_account_and_storage(
             current_value=0,
             new_value=1,
         )(i, 1)
-    init_code += Op.SELFDESTRUCT(
-        Op.ADDRESS, account_new=False, address_warm=True
+    selfdestruct = Op.SELFDESTRUCT(
+        Op.ADDRESS,
+        account_new=False,
+        address_warm=True,
+        self_destructed_account=True,
     )
+    init_code += selfdestruct
     mstore_value, size = init_code_at_high_bytes(init_code)
 
     # Metadata so `.gas_cost(fork)` matches runtime charges.
@@ -498,12 +508,20 @@ def test_create_selfdestruct_no_refund_account_and_storage(
         f"test requires state gas > execution gas, got "
         f"state={total_state_gas} execution={execution_used}"
     )
-    expected_gas_used = total_state_gas
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = selfdestruct.state_refund(fork)
+    expected_gas_used = max(execution_used, total_state_gas - refill)
 
     tx = Transaction(
         to=factory,
         state_gas_reservoir=total_state_gas,
         sender=pre.fund_eoa(),
+        # The receipt carries the state gas net of the refill, so it pins
+        # the refill amount when the execution gas sets the header.
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=execution_used + total_state_gas - refill
+        ),
     )
 
     created = compute_create_address(
@@ -538,14 +556,26 @@ def test_create_selfdestruct_no_refund_code_deposit_state_gas(
     """
     Verify same tx CREATE+SELFDESTRUCT does not refund code deposit
     state gas.
+
+    With EIP-XXXX the name no longer holds: the created account's leaf
+    and code deposit are refilled at the end of the transaction.
     """
     assert code_size >= 2
 
     if beneficiary_type == "self":
-        selfdestruct = Op.SELFDESTRUCT(Op.ADDRESS)
+        selfdestruct = Op.SELFDESTRUCT(
+            Op.ADDRESS,
+            address_warm=True,
+            self_destructed_account=True,
+            self_destructed_account_code_deposit=code_size,
+        )
     else:
         beneficiary = pre.deploy_contract(code=Op.STOP)
-        selfdestruct = Op.SELFDESTRUCT(beneficiary)
+        selfdestruct = Op.SELFDESTRUCT(
+            beneficiary,
+            self_destructed_account=True,
+            self_destructed_account_code_deposit=code_size,
+        )
     sd_len = len(bytes(selfdestruct))
     assert code_size >= sd_len
     deployed = bytes(selfdestruct) + b"\x00" * (code_size - sd_len)
@@ -571,34 +601,54 @@ def test_create_selfdestruct_no_refund_code_deposit_state_gas(
                 size=Op.CALLDATASIZE,
                 init_code_size=initcode_len,
             ),
+            # The created address is warm.
+            address_warm=True,
         )
     )
     factory = pre.deploy_contract(code=factory_code)
     created_address = compute_create_address(address=factory, nonce=1)
 
     total_state_gas = factory_code.state_cost(fork) + initcode.state_cost(fork)
-    total_execution_gas = (
-        fork.transaction_intrinsic_cost_calculator()()
+    execution_gas = (
+        fork.transaction_intrinsic_cost_calculator()(
+            calldata=bytes(initcode),
+            return_cost_deducted_prior_execution=True,
+        )
         + fork.transaction_top_frame_execution_gas(contract_creation=False)
         + factory_code.execution_cost(fork)
         + initcode.execution_cost(fork)
+        + selfdestruct.execution_cost(fork)
     )
+    floor = fork.transaction_data_floor_cost_calculator()(data=bytes(initcode))
+    # Block accounting holds the execution gas to the calldata floor.
+    total_execution_gas = max(execution_gas, floor)
 
     assert total_state_gas > total_execution_gas, (
         "requires state gas > execution gas"
     )
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = selfdestruct.state_refund(fork)
+    expected_gas_used = max(total_execution_gas, total_state_gas - refill)
 
     tx = Transaction(
         to=factory,
         data=bytes(initcode),
         state_gas_reservoir=total_state_gas,
         sender=pre.fund_eoa(),
+        # The receipt carries the state gas net of the refill, so it pins
+        # the refill amount when the execution gas sets the header.
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=max(
+                execution_gas + total_state_gas - refill, floor
+            )
+        ),
     )
 
     blockchain_test(
         pre=pre,
         blocks=[
-            Block(txs=[tx], header_verify=Header(gas_used=total_state_gas))
+            Block(txs=[tx], header_verify=Header(gas_used=expected_gas_used))
         ],
         post={created_address: Account.NONEXISTENT},
     )
@@ -613,10 +663,18 @@ def test_create_selfdestruct_code_deposit_no_refund_header_check(
     """
     Verify block header gas reflects the full account plus code-deposit
     state-gas charge on a same-tx CREATE+SELFDESTRUCT.
+
+    With EIP-XXXX both charges are refilled at the end of the
+    transaction, so the header reflects the execution gas.
     """
-    selfdestruct = Op.SELFDESTRUCT(Op.ADDRESS)
-    sd_len = len(bytes(selfdestruct))
     code_size = 256
+    selfdestruct = Op.SELFDESTRUCT(
+        Op.ADDRESS,
+        address_warm=True,
+        self_destructed_account=True,
+        self_destructed_account_code_deposit=code_size,
+    )
+    sd_len = len(bytes(selfdestruct))
     assert code_size >= sd_len
     deployed = bytes(selfdestruct) + b"\x00" * (code_size - sd_len)
     initcode = Initcode(deploy_code=deployed)
@@ -637,29 +695,48 @@ def test_create_selfdestruct_code_deposit_no_refund_header_check(
                 size=Op.CALLDATASIZE,
                 init_code_size=initcode_len,
             ),
+            # The created address is warm.
+            address_warm=True,
         )
     )
     factory = pre.deploy_contract(code=factory_code)
     created_address = compute_create_address(address=factory, nonce=1)
 
     total_state_gas = factory_code.state_cost(fork) + initcode.state_cost(fork)
+    execution_gas = (
+        fork.transaction_intrinsic_cost_calculator()(
+            calldata=bytes(initcode),
+            return_cost_deducted_prior_execution=True,
+        )
+        + fork.transaction_top_frame_execution_gas(contract_creation=False)
+        + factory_code.execution_cost(fork)
+        + initcode.execution_cost(fork)
+        + selfdestruct.execution_cost(fork)
+    )
+    floor = fork.transaction_data_floor_cost_calculator()(data=bytes(initcode))
+    # Block accounting holds the execution gas to the calldata floor.
+    baseline_block_execution = max(execution_gas, floor)
+    assert total_state_gas > baseline_block_execution, (
+        "requires state gas > execution gas"
+    )
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = selfdestruct.state_refund(fork)
+    expected_gas_used = max(baseline_block_execution, total_state_gas - refill)
+
     tx = Transaction(
         to=factory,
         data=bytes(initcode),
         state_gas_reservoir=total_state_gas,
         sender=pre.fund_eoa(),
+        # The receipt carries the state gas net of the refill, so it pins
+        # the refill amount when the execution gas sets the header.
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=max(
+                execution_gas + total_state_gas - refill, floor
+            )
+        ),
     )
-
-    baseline_block_execution = (
-        fork.transaction_intrinsic_cost_calculator()()
-        + fork.transaction_top_frame_execution_gas(contract_creation=False)
-        + factory_code.execution_cost(fork)
-        + initcode.execution_cost(fork)
-    )
-    assert total_state_gas > baseline_block_execution, (
-        "requires state gas > execution gas"
-    )
-    expected_gas_used = max(baseline_block_execution, total_state_gas)
 
     blockchain_test(
         pre=pre,
@@ -682,10 +759,15 @@ def test_create_selfdestruct_sstore_restoration_refund(
     """
     Verify SSTORE restoration still refunds its slot state gas when
     the surrounding contract SELFDESTRUCTs.
+
+    With EIP-XXXX the created account's leaf is refilled as well.
     """
     sstore_state_gas = Op.SSTORE(new_value=1).state_cost(fork)
     intrinsic_gas = fork.transaction_intrinsic_cost_calculator()()
 
+    selfdestruct = Op.SELFDESTRUCT.with_metadata(
+        address_warm=True, self_destructed_account=True
+    )(Op.ADDRESS)
     init_code = (
         Op.SSTORE.with_metadata(
             key_warm=False,
@@ -699,7 +781,7 @@ def test_create_selfdestruct_sstore_restoration_refund(
             current_value=1,
             new_value=0,
         )(0, 0)
-        + Op.SELFDESTRUCT.with_metadata(address_warm=True)(Op.ADDRESS)
+        + selfdestruct
     )
     mstore_value, size = init_code_at_high_bytes(init_code)
 
@@ -717,15 +799,33 @@ def test_create_selfdestruct_sstore_restoration_refund(
         + factory_code.execution_cost(fork)
         + init_code.execution_cost(fork)
     )
-    expected_gas_used = max(execution_used, state_used)
-    assert expected_gas_used == state_used, (
+    assert state_used > execution_used, (
         "expected state gas to dominate execution gas"
     )
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = selfdestruct.state_refund(fork)
+    expected_gas_used = max(execution_used, state_used - refill)
+    # The refill lowers the gas used before refunds, and with it the cap
+    # on the restoration refund.
+    gas_before_refund = execution_used + state_used - refill
+    # The restoration refund is the part of the refund that is not a
+    # state gas refill.
+    gas_refund = min(
+        gas_before_refund // fork.max_refund_quotient(),
+        init_code.refund(fork) - init_code.state_refund(fork),
+    )
+    floor = fork.transaction_data_floor_cost_calculator()(data=b"")
 
     tx = Transaction(
         to=factory,
         state_gas_reservoir=new_account_state_gas + sstore_state_gas,
         sender=pre.fund_eoa(),
+        # The receipt carries the state gas net of the refill, so it pins
+        # the refill amount when the execution gas sets the header.
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=max(gas_before_refund - gas_refund, floor)
+        ),
     )
 
     blockchain_test(
@@ -806,6 +906,10 @@ def test_selfdestruct_via_delegatecall_chain_no_refund(
     """
     Verify SELFDESTRUCT in a nested DELEGATECALL/CALLCODE frame below
     a same-tx-created contract does not refund state gas.
+
+    With EIP-XXXX the name no longer holds: the created contract's leaf
+    and code deposit are refilled at the end of the transaction, and
+    the factory's storage stays charged.
     """
     intrinsic_gas = fork.transaction_intrinsic_cost_calculator()()
 
@@ -893,7 +997,14 @@ def test_selfdestruct_via_delegatecall_chain_no_refund(
         + deployed_code.execution_cost(fork)
         + chain_execution_gas
     )
-    expected_gas_used = max(execution_used, total_state_gas)
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        # The SELFDESTRUCT that runs in A's context lives in the chain.
+        refill = Op.SELFDESTRUCT.with_metadata(
+            self_destructed_account=True,
+            self_destructed_account_code_deposit=len(deployed),
+        ).state_refund(fork)
+    expected_gas_used = max(execution_used, total_state_gas - refill)
 
     tx = Transaction(
         to=factory,
@@ -990,6 +1101,9 @@ def test_create_tx_selfdestruct_initcode_state_gas(
     """
     Verify a creation tx whose initcode SELFDESTRUCTs the new contract
     still pays the top-frame NEW_ACCOUNT state gas.
+
+    With EIP-XXXX that charge is refilled at the end of the transaction
+    unless the contract keeps its endowment.
     """
     intrinsic_calc = fork.transaction_intrinsic_cost_calculator()
 
@@ -1009,11 +1123,15 @@ def test_create_tx_selfdestruct_initcode_state_gas(
     # entry, so SELFDESTRUCT to self skips the cold-access surcharge.
     if beneficiary_kind == "self":
         init_code = Op.SELFDESTRUCT.with_metadata(
-            address_warm=True, account_new=creates_new_beneficiary
+            address_warm=True,
+            account_new=creates_new_beneficiary,
+            self_destructed_account=True,
+            self_destructed_account_balance=tx_value,
         )(beneficiary)
     else:
         init_code = Op.SELFDESTRUCT.with_metadata(
-            account_new=creates_new_beneficiary
+            account_new=creates_new_beneficiary,
+            self_destructed_account=True,
         )(beneficiary)
     intrinsic_execution = intrinsic_calc(
         calldata=bytes(init_code), contract_creation=True
@@ -1022,11 +1140,23 @@ def test_create_tx_selfdestruct_initcode_state_gas(
     expected_state = fork.transaction_top_frame_state_gas(
         contract_creation=True
     ) + init_code.state_cost(fork)
-    expected_execution = intrinsic_execution + init_code.execution_cost(fork)
-    expected_gas_used = max(expected_execution, expected_state)
-    assert expected_gas_used == expected_state, (
+    execution_gas = intrinsic_calc(
+        calldata=bytes(init_code),
+        contract_creation=True,
+        return_cost_deducted_prior_execution=True,
+    ) + init_code.execution_cost(fork)
+    floor = fork.transaction_data_floor_cost_calculator()(
+        data=bytes(init_code), contract_creation=True
+    )
+    # Block accounting holds the execution gas to the calldata floor.
+    expected_execution = max(execution_gas, floor)
+    assert expected_state > expected_execution, (
         "expected state gas to dominate execution gas"
     )
+    refill = 0
+    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+        refill = init_code.state_refund(fork)
+    expected_gas_used = max(expected_execution, expected_state - refill)
 
     tx = Transaction(
         to=None,
@@ -1034,6 +1164,13 @@ def test_create_tx_selfdestruct_initcode_state_gas(
         gas_limit=intrinsic_execution + 100_000 + expected_state,
         sender=sender,
         value=tx_value,
+        # The receipt carries the state gas net of the refill, so it pins
+        # the refill amount when the execution gas sets the header.
+        expected_receipt=TransactionReceipt(
+            cumulative_gas_used=max(
+                execution_gas + expected_state - refill, floor
+            )
+        ),
     )
 
     blockchain_test(

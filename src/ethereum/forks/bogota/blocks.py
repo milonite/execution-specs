@@ -420,8 +420,8 @@ class GasUsed:
     applied so far. A later frame's refill of a charge this frame paid
     lowers this amount, and an atomic batch unroll zeroes it for the
     unrolled frames; the value is final only when the transaction
-    ends. The sum over all frames is the transaction's state gas
-    usage.
+    ends. The sum over all frames, less the transaction's
+    `selfdestruct_refill`, is the transaction's state gas usage.
     """
 
 

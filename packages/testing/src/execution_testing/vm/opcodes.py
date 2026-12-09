@@ -5933,6 +5933,9 @@ class Opcodes(Opcode, Enum):
             "self_destructed_account": False,
             "self_destructed_account_storage_slot_count": 0,
             "self_destructed_account_code_deposit": 0,
+            "self_destructed_account_existed": False,
+            "self_destructed_account_balance": 0,
+            "self_destructed_account_fee_recipient": False,
         },
     )
     """
@@ -5967,6 +5970,13 @@ class Opcodes(Opcode, Enum):
             were created in the self-destructing account (default: 0)
     - self_destructed_account_code_deposit: amount of bytes that comprised the
             code of the self-destructing account (default: 0)
+    - self_destructed_account_existed: whether the self-destructing account
+            existed at the start of the transaction (default: False)
+    - self_destructed_account_balance: balance of the self-destructing
+            account when the execution of the transaction ends (default: 0)
+    - self_destructed_account_fee_recipient: whether the self-destructing
+            account is the coinbase or the gas refund recipient of the
+            transaction (default: False)
 
     Source: [evm.codes/#FF](https://www.evm.codes/#FF)
     """

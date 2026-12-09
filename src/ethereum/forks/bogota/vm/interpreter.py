@@ -260,6 +260,45 @@ def create_evm(
     )
 
 
+def selfdestruct_state_gas_refill(
+    tx_state: TransactionState,
+    accounts_to_delete: Set[Address],
+    coinbase: Address,
+    gas_refund_recipient: Address,
+) -> StateGas:
+    """
+    Compute the state gas refilled for the accounts that a transaction
+    created and marked for deletion ([EIP-6780]).
+
+    Read once, after execution ends and before any fee is paid or any
+    account in `accounts_to_delete` is cleared. Each such account gets
+    back its code deposit, at the length of the code it holds now. It
+    also gets back its new-account charge when it had no account at
+    the start of the transaction and its leaf does not persist: its
+    balance is zero, and it is neither `coinbase` nor
+    `gas_refund_recipient`, both of which receive a fee after this
+    point. Storage is not refilled.
+
+    The refill never exceeds the state gas the transaction charged for
+    these leaves and this code, so no clamp applies.
+
+    [EIP-6780]: https://eips.ethereum.org/EIPS/eip-6780
+    """
+    refill = Uint(0)
+    for address in accounts_to_delete:
+        account = get_account(tx_state, address)
+        code = get_code(tx_state, account.code_hash)
+        refill += ulen(code) * StateGasCosts.COST_PER_STATE_BYTE
+        if (
+            account.balance == U256(0)
+            and address != coinbase
+            and address != gas_refund_recipient
+            and get_pre_state_account(tx_state, address) == EMPTY_ACCOUNT
+        ):
+            refill += StateGasCosts.NEW_ACCOUNT
+    return StateGas(refill)
+
+
 def process_top_level(
     block_env: BlockEnvironment,
     tx_env: TransactionEnvironment,

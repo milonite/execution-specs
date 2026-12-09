@@ -57,6 +57,7 @@ from .state_tracker import (
     TransactionState,
     clear_account_preserving_balance,
     create_ether,
+    discard_unreferenced_code,
     extract_block_diff,
     get_account,
     get_code,
@@ -97,7 +98,11 @@ from .vm.gas import (
     check_max_fee_per_blob_gas,
     settle_transaction_gas,
 )
-from .vm.interpreter import TransactionOutput, process_top_level
+from .vm.interpreter import (
+    TransactionOutput,
+    process_top_level,
+    selfdestruct_state_gas_refill,
+)
 
 BASE_FEE_MAX_CHANGE_DENOMINATOR = Uint(8)
 ELASTICITY_MULTIPLIER = Uint(2)
@@ -1074,13 +1079,23 @@ def process_transaction(
 
     tx_output = process_top_level(block_env, tx_env)
 
+    # The refill returns to the reservoir, so it lowers the gas used
+    # before refunds and the state gas used by the same amount.
+    selfdestruct_refill = selfdestruct_state_gas_refill(
+        tx_env.state,
+        tx_output.accounts_to_delete,
+        block_env.coinbase,
+        tx_env.origin,
+    )
+    assert int(selfdestruct_refill) <= max(0, tx_output.state_gas_used)
+
     settlement = settle_transaction_gas(
         tx_env.gas_limit,
         tx_env.calldata_floor,
         tx_output.gas_left,
-        tx_output.state_gas_left,
+        StateGas(tx_output.state_gas_left + selfdestruct_refill),
         tx_output.refund_counter,
-        tx_output.state_gas_used,
+        tx_output.state_gas_used - int(selfdestruct_refill),
     )
 
     disburse_gas_fees(block_env, tx_env, settlement, tx_env.origin)
@@ -1105,8 +1120,13 @@ def process_transaction(
 
     block_output.block_logs += tx_output.logs
 
+    destroyed_code_hashes = {
+        get_account(tx_env.state, address).code_hash
+        for address in tx_output.accounts_to_delete
+    }
     for address in tx_output.accounts_to_delete:
         clear_account_preserving_balance(tx_env.state, address)
+    discard_unreferenced_code(tx_env.state, destroyed_code_hashes)
 
     incorporate_tx_into_block(
         tx_env.state, block_env.block_access_list_builder
