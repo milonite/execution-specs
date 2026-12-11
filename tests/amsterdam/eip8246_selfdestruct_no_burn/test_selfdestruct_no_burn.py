@@ -361,7 +361,7 @@ def test_created_coinbase_selfdestruct_keeps_priority_fee(
 
     The priority fee is credited before the account is cleared, so the
     coinbase keeps endowment plus fee as a balance-only account. With
-    EIP-XXXX the code deposit is refilled at the end of the transaction,
+    EIP-8555 the code deposit is refilled at the end of the transaction,
     while the account leaf stays charged: the coinbase is excluded.
     """
     sender = pre.fund_eoa()
@@ -405,7 +405,7 @@ def test_created_coinbase_selfdestruct_keeps_priority_fee(
         + initcode.gas_cost(fork)
         + deploy_code.gas_cost(fork)
     )
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         gas_used -= Op.SELFDESTRUCT.with_metadata(
             self_destructed_account=True,
             self_destructed_account_code_deposit=len(deploy_code),

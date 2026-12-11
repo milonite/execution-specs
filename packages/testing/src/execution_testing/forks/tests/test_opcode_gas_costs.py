@@ -695,7 +695,6 @@ def test_bytecode_refunds(  # noqa: D103
     assert expected_refund == bytecode.refund(fork)
 
 
-# EIP9999 is a placeholder number until the EIP number is assigned.
 @pytest.mark.parametrize(
     "opcode,expected_refill",
     [
@@ -752,8 +751,8 @@ def test_bytecode_refunds(  # noqa: D103
     ],
 )
 def test_selfdestruct_state_refill(opcode: Op, expected_refill: int) -> None:
-    """Test the SELFDESTRUCT state gas refill of EIP-XXXX on Bogota."""
-    assert Bogota.is_eip_enabled(9999)
+    """Test the SELFDESTRUCT state gas refill of EIP-8555 on Bogota."""
+    assert Bogota.is_eip_enabled(8555)
     assert expected_refill == Bogota.opcode_state_refund_calculator()(opcode)
 
 

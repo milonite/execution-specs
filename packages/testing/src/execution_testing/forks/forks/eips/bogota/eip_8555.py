@@ -1,5 +1,5 @@
 """
-EIP-XXXX: state gas refill for a contract created and self-destructed in
+EIP-8555: state gas refill for a contract created and self-destructed in
 the same transaction.
 
 At the end of the transaction, each account that the transaction created
@@ -7,9 +7,6 @@ and marked for deletion (EIP-6780) gets back its code deposit state gas,
 and its new-account state gas when it did not exist at the start of the
 transaction, has no balance left, and is neither the coinbase nor the gas
 refund recipient. Storage state gas is not refilled.
-
-The number 9999 in the module and class names is a placeholder until the
-EIP number is assigned.
 """
 
 from execution_testing.vm import OpcodeBase
@@ -18,8 +15,8 @@ from ....base_fork import BaseFork
 from ....gas_costs import GasCosts
 
 
-class EIP9999(BaseFork):
-    """EIP-XXXX class (9999 is a placeholder EIP number)."""
+class EIP8555(BaseFork):
+    """EIP-8555 class."""
 
     @classmethod
     def _calculate_selfdestruct_state_refund(

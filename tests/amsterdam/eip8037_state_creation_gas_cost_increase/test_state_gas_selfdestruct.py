@@ -464,7 +464,7 @@ def test_create_selfdestruct_no_refund_account_and_storage(
     """
     Verify same tx CREATE+SELFDESTRUCT does not refund storage state gas.
 
-    Before EIP-XXXX no state gas is refunded. With EIP-XXXX the created
+    Before EIP-8555 no state gas is refunded. With EIP-8555 the created
     account's leaf is refilled at the end of the transaction, while its
     storage stays charged.
     """
@@ -509,7 +509,7 @@ def test_create_selfdestruct_no_refund_account_and_storage(
         f"state={total_state_gas} execution={execution_used}"
     )
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = selfdestruct.state_refund(fork)
     expected_gas_used = max(execution_used, total_state_gas - refill)
 
@@ -557,7 +557,7 @@ def test_create_selfdestruct_no_refund_code_deposit_state_gas(
     Verify same tx CREATE+SELFDESTRUCT does not refund code deposit
     state gas.
 
-    With EIP-XXXX the name no longer holds: the created account's leaf
+    With EIP-8555 the name no longer holds: the created account's leaf
     and code deposit are refilled at the end of the transaction.
     """
     assert code_size >= 2
@@ -627,7 +627,7 @@ def test_create_selfdestruct_no_refund_code_deposit_state_gas(
         "requires state gas > execution gas"
     )
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = selfdestruct.state_refund(fork)
     expected_gas_used = max(total_execution_gas, total_state_gas - refill)
 
@@ -664,7 +664,7 @@ def test_create_selfdestruct_code_deposit_no_refund_header_check(
     Verify block header gas reflects the full account plus code-deposit
     state-gas charge on a same-tx CREATE+SELFDESTRUCT.
 
-    With EIP-XXXX both charges are refilled at the end of the
+    With EIP-8555 both charges are refilled at the end of the
     transaction, so the header reflects the execution gas.
     """
     code_size = 256
@@ -720,7 +720,7 @@ def test_create_selfdestruct_code_deposit_no_refund_header_check(
         "requires state gas > execution gas"
     )
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = selfdestruct.state_refund(fork)
     expected_gas_used = max(baseline_block_execution, total_state_gas - refill)
 
@@ -760,7 +760,7 @@ def test_create_selfdestruct_sstore_restoration_refund(
     Verify SSTORE restoration still refunds its slot state gas when
     the surrounding contract SELFDESTRUCTs.
 
-    With EIP-XXXX the created account's leaf is refilled as well.
+    With EIP-8555 the created account's leaf is refilled as well.
     """
     sstore_state_gas = Op.SSTORE(new_value=1).state_cost(fork)
     intrinsic_gas = fork.transaction_intrinsic_cost_calculator()()
@@ -803,7 +803,7 @@ def test_create_selfdestruct_sstore_restoration_refund(
         "expected state gas to dominate execution gas"
     )
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = selfdestruct.state_refund(fork)
     expected_gas_used = max(execution_used, state_used - refill)
     # The refill lowers the gas used before refunds, and with it the cap
@@ -907,7 +907,7 @@ def test_selfdestruct_via_delegatecall_chain_no_refund(
     Verify SELFDESTRUCT in a nested DELEGATECALL/CALLCODE frame below
     a same-tx-created contract does not refund state gas.
 
-    With EIP-XXXX the name no longer holds: the created contract's leaf
+    With EIP-8555 the name no longer holds: the created contract's leaf
     and code deposit are refilled at the end of the transaction, and
     the factory's storage stays charged.
     """
@@ -998,7 +998,7 @@ def test_selfdestruct_via_delegatecall_chain_no_refund(
         + chain_execution_gas
     )
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         # The SELFDESTRUCT that runs in A's context lives in the chain.
         refill = Op.SELFDESTRUCT.with_metadata(
             self_destructed_account=True,
@@ -1102,7 +1102,7 @@ def test_create_tx_selfdestruct_initcode_state_gas(
     Verify a creation tx whose initcode SELFDESTRUCTs the new contract
     still pays the top-frame NEW_ACCOUNT state gas.
 
-    With EIP-XXXX that charge is refilled at the end of the transaction
+    With EIP-8555 that charge is refilled at the end of the transaction
     unless the contract keeps its endowment.
     """
     intrinsic_calc = fork.transaction_intrinsic_cost_calculator()
@@ -1154,7 +1154,7 @@ def test_create_tx_selfdestruct_initcode_state_gas(
         "expected state gas to dominate execution gas"
     )
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = init_code.state_refund(fork)
     expected_gas_used = max(expected_execution, expected_state - refill)
 

@@ -1,5 +1,5 @@
 """
-Test the EIP-XXXX state gas refill in transactions that are not frame
+Test the EIP-8555 state gas refill in transactions that are not frame
 transactions.
 
 At the end of a transaction, each contract that the transaction created
@@ -8,9 +8,6 @@ code deposit. It also gets back the state gas of its account leaf when the
 leaf did not exist at the start of the transaction, its balance is zero
 when execution ends, and it is neither the coinbase nor the gas refund
 recipient. Storage state gas is not refilled.
-
-The number 9999 in `valid_from("EIP9999")` is a placeholder until the EIP
-number is assigned.
 """
 
 import pytest
@@ -45,13 +42,12 @@ from ...amsterdam.eip8037_state_creation_gas_cost_increase.spec import (
     init_code_at_high_bytes,
 )
 from ...prague.eip7702_set_code_tx.spec import Spec as Spec7702
-from .spec import ref_spec_9999
+from .spec import ref_spec_8555
 
-REFERENCE_SPEC_GIT_PATH = ref_spec_9999.git_path
-REFERENCE_SPEC_VERSION = ref_spec_9999.version
+REFERENCE_SPEC_GIT_PATH = ref_spec_8555.git_path
+REFERENCE_SPEC_VERSION = ref_spec_8555.version
 
-# 9999 is a placeholder EIP number until the number is assigned.
-pytestmark = pytest.mark.valid_from("EIP9999")
+pytestmark = pytest.mark.valid_from("EIP8555")
 
 HALTING_CALL_GAS = 300_000
 """Gas given to a call that halts; a halting call consumes all of it."""

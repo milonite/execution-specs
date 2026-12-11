@@ -705,8 +705,8 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
     runs, so the refill machinery that returns state gas on a revert or
     exceptional halt never triggers — even though the created account
     is destroyed at the end of the transaction (EIP-6780 same-tx
-    deletion) and its leaf never persists. Before EIP-XXXX, deletion
-    itself carries no state-gas credit. EIP-XXXX refills the charge at
+    deletion) and its leaf never persists. Before EIP-8555, deletion
+    itself carries no state-gas credit. EIP-8555 refills the charge at
     the end of the transaction when the leaf does not persist, so with
     it the name holds only for a self beneficiary with an endowment.
 
@@ -770,7 +770,7 @@ def test_initcode_selfdestruct_keeps_top_frame_state_charge(
     )
     total_gas = intrinsic_gas + top_frame_state_gas + exec_gas
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = init_code.state_refund(fork)
 
     tx = Transaction(
@@ -827,7 +827,7 @@ def test_initcode_selfdestruct_state_gas_in_header(
     small execution sum; an execution-gas mis-classification raises it to
     ``execution + NEW_ACCOUNT``.
 
-    With EIP-XXXX the charge is refilled at the end of the transaction,
+    With EIP-8555 the charge is refilled at the end of the transaction,
     so the header shows the execution side: the refill lowers only the
     state dimension.
     """
@@ -860,7 +860,7 @@ def test_initcode_selfdestruct_state_gas_in_header(
 
     total_gas = intrinsic_gas + state_side + evm_execution
     refill = 0
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         refill = init_code.state_refund(fork)
     tx = Transaction(
         sender=sender,

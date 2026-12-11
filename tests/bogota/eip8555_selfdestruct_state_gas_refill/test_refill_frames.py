@@ -1,5 +1,5 @@
 """
-Frame transaction tests for EIP-XXXX: state gas refill for a contract
+Frame transaction tests for EIP-8555: state gas refill for a contract
 created and self-destructed in the same transaction.
 
 In an [EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) frame
@@ -8,9 +8,6 @@ after the last frame. Settlement counts it as gas not charged, and it
 leaves the transaction's state gas. No frame receipt, no frame state gas
 pool and no `FRAMEPARAM` value changes: every frame receipt keeps the
 gross state gas that the frame paid.
-
-The number 9999 in `valid_from("EIP9999")` is a placeholder until the
-EIP number is assigned.
 """
 
 from dataclasses import replace
@@ -49,13 +46,12 @@ from tests.bogota.eip8141_frame_transactions.helpers import (
 )
 from tests.bogota.eip8141_frame_transactions.spec import Spec as Spec8141
 
-from .spec import ref_spec_9999
+from .spec import ref_spec_8555
 
-REFERENCE_SPEC_GIT_PATH = ref_spec_9999.git_path
-REFERENCE_SPEC_VERSION = ref_spec_9999.version
+REFERENCE_SPEC_GIT_PATH = ref_spec_8555.git_path
+REFERENCE_SPEC_VERSION = ref_spec_8555.version
 
-# 9999 is a placeholder until the EIP number is assigned.
-pytestmark = pytest.mark.valid_from("EIP9999")
+pytestmark = pytest.mark.valid_from("EIP8555")
 
 FRAME_GAS = 1_000_000
 """Execution budget of a frame that creates or destroys a contract."""

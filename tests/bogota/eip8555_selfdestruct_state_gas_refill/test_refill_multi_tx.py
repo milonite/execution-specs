@@ -1,9 +1,6 @@
 """
-Test that the EIP-XXXX state gas refill reads account existence at the
+Test that the EIP-8555 state gas refill reads account existence at the
 start of the transaction, after the earlier transactions of the block.
-
-The number 9999 in `valid_from("EIP9999")` is a placeholder until the EIP
-number is assigned.
 """
 
 import pytest
@@ -22,13 +19,12 @@ from execution_testing import (
     compute_create_address,
 )
 
-from .spec import ref_spec_9999
+from .spec import ref_spec_8555
 
-REFERENCE_SPEC_GIT_PATH = ref_spec_9999.git_path
-REFERENCE_SPEC_VERSION = ref_spec_9999.version
+REFERENCE_SPEC_GIT_PATH = ref_spec_8555.git_path
+REFERENCE_SPEC_VERSION = ref_spec_8555.version
 
-# 9999 is a placeholder EIP number until the number is assigned.
-pytestmark = pytest.mark.valid_from("EIP9999")
+pytestmark = pytest.mark.valid_from("EIP8555")
 
 
 def factory_code(initcode_size: int, *, account_new: bool) -> Bytecode:

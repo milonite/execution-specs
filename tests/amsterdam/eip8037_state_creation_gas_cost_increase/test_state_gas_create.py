@@ -3007,7 +3007,7 @@ def test_selfdestruct_in_create_tx_initcode(
     the top frame from ``gas_left`` (not the intrinsic), so ``gas_limit``
     must cover it on top of the initcode. The block state gas is the
     created contract's ``NEW_ACCOUNT`` plus the fresh beneficiary's
-    ``NEW_ACCOUNT`` charged by the SELFDESTRUCT. With EIP-XXXX the
+    ``NEW_ACCOUNT`` charged by the SELFDESTRUCT. With EIP-8555 the
     created contract's ``NEW_ACCOUNT`` is refilled at the end of the
     transaction, and the beneficiary's stays charged.
     """
@@ -3029,7 +3029,7 @@ def test_selfdestruct_in_create_tx_initcode(
     # State: the created contract's top-frame NEW_ACCOUNT plus the fresh
     # beneficiary's NEW_ACCOUNT from the SELFDESTRUCT.
     expected_state = create_state_gas + initcode.state_cost(fork)
-    if fork.is_eip_enabled(9999):  # 9999: placeholder EIP number
+    if fork.is_eip_enabled(8555):
         # The sweep leaves the created contract without a balance.
         expected_state -= initcode.state_refund(fork)
 
